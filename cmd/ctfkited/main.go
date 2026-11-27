@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"ctfkited/internal/cli"
+	"github.com/pinoylinuxph/ctfkited/internal/cli"
 )
 
 // version is replaced by an authorized release build when build metadata exists.
@@ -17,5 +17,5 @@ func main() {
 	}
 
 	_, _ = fmt.Fprintf(os.Stderr, "%s: %v\n", "ctfkited", err)
-	os.Exit(1)
+	os.Exit(2)
 }

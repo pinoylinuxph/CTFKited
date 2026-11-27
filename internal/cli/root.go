@@ -33,6 +33,7 @@ func NewRootCommand(build BuildInfo) *cobra.Command {
 	}
 
 	root.CompletionOptions.DisableDefaultCmd = true
+	root.SetVersionTemplate("{{.DisplayName}} {{.Version}}\n")
 	root.AddCommand(newVersionCommand(build))
 
 	return root
