@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/pinoylinuxph/ctfkited/internal/cli"
@@ -11,11 +12,20 @@ import (
 var version = "devel"
 
 func main() {
-	err := cli.Execute(os.Args[1:], os.Stdout, os.Stderr, cli.BuildInfo{Version: version})
-	if err == nil {
-		return
+	code := run(os.Args[1:], os.Stdout, os.Stderr, cli.BuildInfo{Version: version})
+	if code != 0 {
+		os.Exit(code)
 	}
+}
 
-	_, _ = fmt.Fprintf(os.Stderr, "%s: %v\n", "ctfkited", err)
-	os.Exit(2)
+func run(args []string, stdout, stderr io.Writer, build cli.BuildInfo) int {
+	return renderError(stderr, cli.Execute(args, stdout, stderr, build))
+}
+
+func renderError(stderr io.Writer, err error) int {
+	if err == nil {
+		return 0
+	}
+	_, _ = fmt.Fprintf(stderr, "ctfkited: %s\n", cli.SafeMessage(err))
+	return cli.ExitCode(err)
 }

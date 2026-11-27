@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/pinoylinuxph/ctfkited/internal/core"
 )
 
 func TestExecuteVersionCommand(t *testing.T) {
@@ -116,11 +118,33 @@ func TestExecuteUnknownCommandReturnsErrorWithoutOutput(t *testing.T) {
 	if err == nil {
 		t.Fatal("Execute(unknown command) error = nil, want non-nil")
 	}
+	if got, want := core.KindOf(err), core.InvalidInput; got != want {
+		t.Errorf("KindOf(unknown command) = %q, want %q", got, want)
+	}
 	if got := stdout.String(); got != "" {
 		t.Errorf("unknown-command stdout = %q, want empty", got)
 	}
 	if got := stderr.String(); got != "" {
 		t.Errorf("unknown-command stderr = %q, want empty", got)
+	}
+}
+
+func TestExecuteVersionWithArgumentReturnsInvalidInputWithoutOutput(t *testing.T) {
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	err := Execute([]string{"version", "extra"}, &stdout, &stderr, BuildInfo{})
+	if err == nil {
+		t.Fatal("Execute(version extra) error = nil, want non-nil")
+	}
+	if got, want := core.KindOf(err), core.InvalidInput; got != want {
+		t.Errorf("KindOf(version extra) = %q, want %q", got, want)
+	}
+	if got := stdout.String(); got != "" {
+		t.Errorf("version extra stdout = %q, want empty", got)
+	}
+	if got := stderr.String(); got != "" {
+		t.Errorf("version extra stderr = %q, want empty", got)
 	}
 }
 
