@@ -1,0 +1,33 @@
+# Local Go build, test, coverage, and profiling outputs.
+/ctfkited
+/bin/
+/build/
+/dist/
+/coverage/
+/coverage.out
+/*.test
+/*.prof
+
+# Local runtime data and evidence. Canonical XDG locations are outside the repository.
+/results/
+/sessions/
+/logs/
+/artifacts/
+/ctfkited.db
+/ctfkited.sqlite
+/tmp/
+/.cache/
+
+# Local Python environments and test tooling state.
+/.venv/
+/venv/
+/python/.venv/
+/.pytest_cache/
+
+# Local secrets and editor/operating-system state.
+/.env
+/.env.*
+!.env.example
+/.idea/
+/.vscode/
+.DS_Store
