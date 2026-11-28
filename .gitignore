@@ -3,6 +3,7 @@
 /bin/
 /build/
 /dist/
+/.tools/
 /coverage/
 /coverage.out
 /*.test

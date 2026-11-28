@@ -1,6 +1,6 @@
 # CTFKited
 
-CTFKited is a planned Linux-native, command-line toolkit for evidence-driven CTF analysis and controlled automation. This repository currently contains the engineering specification. It does **not** yet contain a working CTFKited binary.
+CTFKited is a Linux-native command-line toolkit for evidence-driven CTF analysis and controlled automation. The repository currently implements its early Go foundation—CLI help/version behavior, XDG configuration loading, and structured CLI errors—while the analyzers and most product capabilities remain planned.
 
 The name comes from the gaming verb *kite*: keeping a melee opponent out of reach while controlling the encounter. *Kited* expresses the completed outcome—CTF challenges methodically outmaneuvered and taken down.
 
@@ -60,3 +60,17 @@ CTFKited is not intended to provide:
 ## Documentation status
 
 The documents use the words **must**, **should**, and **may** in their RFC-style meanings. Requirements marked `V1-*` apply to Milestone 1; requirements marked `V2-*` apply to Milestone 2. Any future implementation should update the traceability table with source and test references before claiming a requirement is complete.
+
+## Local quality checks
+
+The supported Go toolchain is `go1.27.4`. Run `make help` to list the local targets. The normal offline baseline is:
+
+```sh
+make check
+```
+
+`make check` checks formatting, runs `go vet`, runs the ordinary Go test suite, and verifies module tidiness without downloading modules or a replacement Go toolchain. It does not run race detection or vulnerability scanning. Run `make test-race` explicitly when race coverage is needed.
+
+The approved vulnerability scanner is `govulncheck@v1.10.0`. `make tools` downloads it into the ignored `.tools/bin` directory, and `make vulncheck` may query the Go vulnerability database. Both operations require explicit authorization; an unavailable or stale scanner database is not a clean result.
+
+No CI provider or hosted workflow is configured.
