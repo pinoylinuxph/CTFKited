@@ -33,12 +33,13 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
 
-      - name: Download and verify modules
+      - name: Resolve and verify module graph
         env:
           GOPROXY: https://proxy.golang.org,direct
           GOSUMDB: sum.golang.org
         run: |
           go mod download
+          go mod tidy -diff
           go mod verify
 
       - name: Run offline quality checks

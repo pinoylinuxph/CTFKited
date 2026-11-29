@@ -77,4 +77,4 @@ The approved vulnerability scanner is `govulncheck@v1.10.0`. `make tools` downlo
 
 GitHub Actions is the selected CI provider. The workflow runs on pull requests, pushes to `main`, and manual dispatches using GitHub-hosted `ubuntu-24.04` with Go `1.27.4`.
 
-CI explicitly downloads and verifies the Go module graph, then runs `make check` and `make test-race`. The repository's quality targets remain offline after dependencies are available. CI has read-only repository permissions and does not install vulnerability scanners, query the vulnerability database, run challenge targets, publish artifacts, deploy, or use secrets.
+CI explicitly resolves the Go module graph, including tidy-only test dependencies, with `go mod tidy -diff`, verifies it, and then runs `make check` and `make test-race`. The repository's quality targets remain offline after dependency resolution. CI has read-only repository permissions and does not install vulnerability scanners, query the vulnerability database, run challenge targets, publish artifacts, deploy, or use secrets.
