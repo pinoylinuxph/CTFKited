@@ -73,4 +73,8 @@ make check
 
 The approved vulnerability scanner is `govulncheck@v1.10.0`. `make tools` downloads it into the ignored `.tools/bin` directory, and `make vulncheck` may query the Go vulnerability database. Both operations require explicit authorization; an unavailable or stale scanner database is not a clean result.
 
-No CI provider or hosted workflow is configured.
+## Continuous integration
+
+GitHub Actions is the selected CI provider. The workflow runs on pull requests, pushes to `main`, and manual dispatches using GitHub-hosted `ubuntu-24.04` with Go `1.27.4`.
+
+CI explicitly downloads and verifies the Go module graph, then runs `make check` and `make test-race`. The repository's quality targets remain offline after dependencies are available. CI has read-only repository permissions and does not install vulnerability scanners, query the vulnerability database, run challenge targets, publish artifacts, deploy, or use secrets.
