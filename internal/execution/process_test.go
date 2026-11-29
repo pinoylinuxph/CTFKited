@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -318,7 +319,10 @@ func TestHelperProcess(t *testing.T) {
 		select {}
 	case "wait":
 		_ = os.WriteFile(os.Getenv("CTFKITED_START_FILE"), []byte("started"), 0600)
-		select {}
+		terminated := make(chan os.Signal, 1)
+		signal.Notify(terminated, syscall.SIGTERM)
+		<-terminated
+		signal.Stop(terminated)
 	case "descendant":
 		child := exec.Command(systemExecutable(t, "sleep"), "5")
 		if err := child.Start(); err != nil {
