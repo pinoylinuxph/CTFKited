@@ -220,6 +220,15 @@ func (executor *Executor) Run(ctx context.Context, request Request) (Result, err
 		return result, mapContextError(contextErr)
 	}
 	if waitErr != nil {
+		// The child may observe the termination signal and exit before the
+		// derived context's cancellation is scheduled through its watcher. In
+		// that race, preserve the caller's already-recorded cancellation instead
+		// of misreporting the signal-induced non-zero exit as a tool failure.
+		if contextErr := ctx.Err(); contextErr != nil {
+			result.TimedOut = errors.Is(contextErr, context.DeadlineExceeded)
+			result.Cancelled = errors.Is(contextErr, context.Canceled)
+			return result, mapContextError(contextErr)
+		}
 		return result, core.NewError(core.ToolExecution, "process execution", "controlled tool exited unsuccessfully", waitErr, false)
 	}
 	return result, nil
