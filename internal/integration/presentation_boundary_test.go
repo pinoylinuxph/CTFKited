@@ -128,8 +128,23 @@ func TestPresentationBoundaryEventStressAndReliableIsolation(t *testing.T) {
 	if got := reliable.Count(); got != reliableCount {
 		t.Fatalf("reliable event count = %d, want %d", got, reliableCount)
 	}
-	if presentationSink.Count() > 512 {
-		t.Fatalf("presentation event count = %d, exceeds published bound", presentationSink.Count())
+	progressCount, warningCount := 0, 0
+	for _, delivered := range presentationSink.Events() {
+		switch delivered.Type {
+		case event.TypeProgress:
+			progressCount++
+		case event.TypeWarning:
+			warningCount++
+		}
+	}
+	if progressCount > 512 {
+		t.Fatalf("presentation progress count = %d, exceeds published bound", progressCount)
+	}
+	if warningCount > reliableCount {
+		t.Fatalf("presentation warning count = %d, exceeds published reliable bound %d", warningCount, reliableCount)
+	}
+	if total := presentationSink.Count(); total > 512+reliableCount {
+		t.Fatalf("presentation event count = %d, exceeds published bound %d", total, 512+reliableCount)
 	}
 }
 

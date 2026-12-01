@@ -69,6 +69,23 @@ func TestPresentationPTYRuntimeBoundsResizeAndRestores(t *testing.T) {
 	}
 }
 
+// newPTYOutputOnlyRuntime keeps failure-path lifecycle tests on the real PTY
+// renderer and terminal-restoration boundary without starting Bubble Tea's
+// asynchronous input reader. Ctrl+C/input-reader behavior is covered by the
+// dedicated PTY cancellation test above; timeout and panic paths must not race
+// an upstream reader shutdown while testing restoration and retry semantics.
+func newPTYOutputOnlyRuntime(terminalFile *os.File) (*tui.Runtime, error) {
+	return tui.NewRuntime(tui.RuntimeConfig{
+		Mode:   tui.OutputModeTUI,
+		Input:  terminalFile,
+		Output: terminalFile,
+		ProgramFactory: func(model bubbletea.Model, options ...bubbletea.ProgramOption) tui.Program {
+			options = append(options, bubbletea.WithInput(nil))
+			return bubbletea.NewProgram(model, options...)
+		},
+	})
+}
+
 func TestPresentationPTYCtrlCEmitsOneIntentAndRestores(t *testing.T) {
 	t.Setenv("TERM", "xterm-256color")
 	master, slave, err := pty.Open()
@@ -213,7 +230,7 @@ func TestPresentationPTYRuntimeFailureAndRetry(t *testing.T) {
 	if err != nil {
 		t.Skipf("local PTY state unavailable: %v", err)
 	}
-	runtime, err := tui.NewRuntime(tui.RuntimeConfig{Mode: tui.OutputModeTUI, Input: slave, Output: slave})
+	runtime, err := newPTYOutputOnlyRuntime(slave)
 	if err != nil {
 		t.Fatal(err)
 	}
