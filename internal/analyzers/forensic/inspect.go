@@ -26,24 +26,28 @@ const (
 // Inspection is the bounded result of a single local file inspection. It
 // contains metadata and observations, never source bytes or an unbounded path.
 type Inspection struct {
-	SizeBytes      int64              `json:"size_bytes"`
-	Permissions    uint32             `json:"permissions"`
-	ModifiedAt     time.Time          `json:"modified_at"`
-	Regular        bool               `json:"regular"`
-	SHA256         string             `json:"sha256"`
-	MediaType      string             `json:"media_type"`
-	Classification string             `json:"classification"`
-	HeaderHex      string             `json:"header_hex,omitempty"`
-	Magic          []MagicObservation `json:"magic,omitempty"`
+	SizeBytes      int64               `json:"size_bytes"`
+	Permissions    uint32              `json:"permissions"`
+	ModifiedAt     time.Time           `json:"modified_at"`
+	Regular        bool                `json:"regular"`
+	SHA256         string              `json:"sha256"`
+	MediaType      string              `json:"media_type"`
+	Classification string              `json:"classification"`
+	HeaderHex      string              `json:"header_hex,omitempty"`
+	Magic          []MagicObservation  `json:"magic,omitempty"`
+	Strings        []StringObservation `json:"strings,omitempty"`
+	Candidates     []FlagCandidate     `json:"candidates,omitempty"`
 }
 
 // MagicObservation records one fixed, content-derived signature and its byte
 // offset. Signature bytes are rendered as bounded lowercase hexadecimal.
 type MagicObservation struct {
-	Name           string `json:"name"`
-	Offset         int64  `json:"offset"`
-	SignatureHex   string `json:"signature_hex"`
-	Classification string `json:"classification"`
+	Name           string             `json:"name"`
+	Offset         int64              `json:"offset"`
+	Length         int64              `json:"length"`
+	SignatureHex   string             `json:"signature_hex"`
+	Classification string             `json:"classification"`
+	Evidence       []core.EvidenceRef `json:"evidence,omitempty"`
 }
 
 type inspectFile interface {
@@ -60,7 +64,13 @@ type openFileFunc func(string) (inspectFile, error)
 // streams the digest, bounds every retained field, checks cancellation, and
 // rejects an observable input change rather than returning false-success.
 func InspectFile(ctx context.Context, path string, maxBytes int64) (Inspection, error) {
-	return inspectFileWith(ctx, path, maxBytes, os.Lstat, func(name string) (inspectFile, error) {
+	return InspectFileWithOptions(ctx, path, maxBytes, ScanOptions{})
+}
+
+// InspectFileWithOptions performs the accepted P05-U001 inspection and adds
+// the bounded P05-U002 observations requested by options.
+func InspectFileWithOptions(ctx context.Context, path string, maxBytes int64, options ScanOptions) (Inspection, error) {
+	return inspectFileWithOptions(ctx, path, maxBytes, options, os.Lstat, func(name string) (inspectFile, error) {
 		file, err := os.Open(name)
 		if err != nil {
 			return nil, err
@@ -70,6 +80,10 @@ func InspectFile(ctx context.Context, path string, maxBytes int64) (Inspection, 
 }
 
 func inspectFileWith(ctx context.Context, path string, maxBytes int64, lstat lstatFunc, open openFileFunc) (Inspection, error) {
+	return inspectFileWithOptions(ctx, path, maxBytes, ScanOptions{}, lstat, open)
+}
+
+func inspectFileWithOptions(ctx context.Context, path string, maxBytes int64, options ScanOptions, lstat lstatFunc, open openFileFunc) (Inspection, error) {
 	var result Inspection
 	if ctx == nil {
 		return result, invalidInput("a context is required", nil)
@@ -82,6 +96,10 @@ func inspectFileWith(ctx context.Context, path string, maxBytes int64, lstat lst
 	}
 	if maxBytes <= 0 {
 		return result, invalidInput("a positive file-size limit is required", nil)
+	}
+	scanner, err := newScanState(options)
+	if err != nil {
+		return result, err
 	}
 
 	initial, err := lstat(path)
@@ -117,7 +135,7 @@ func inspectFileWith(ctx context.Context, path string, maxBytes int64, lstat lst
 		return result, internalError("the input file cannot be rewound", err)
 	}
 
-	digest, bytesRead, err := streamDigest(ctx, file, maxBytes)
+	digest, bytesRead, err := streamDigestWithScan(ctx, file, maxBytes, scanner)
 	if err != nil {
 		return result, err
 	}
@@ -131,6 +149,8 @@ func inspectFileWith(ctx context.Context, path string, maxBytes int64, lstat lst
 	if err := ctx.Err(); err != nil {
 		return result, cancellationError(err)
 	}
+	stringsFound, magic, candidates := scanner.observations()
+	stringsFound, magic, candidates = attachEvidence(hex.EncodeToString(digest[:]), stringsFound, magic, candidates)
 
 	result = Inspection{
 		SizeBytes:   final.Size(),
@@ -140,7 +160,9 @@ func inspectFileWith(ctx context.Context, path string, maxBytes int64, lstat lst
 		SHA256:      hex.EncodeToString(digest[:]),
 		MediaType:   mediaTypeFor(header),
 		HeaderHex:   boundedHeaderHex(header),
-		Magic:       detectMagic(header),
+		Magic:       magic,
+		Strings:     stringsFound,
+		Candidates:  candidates,
 	}
 	result.Classification = classificationFor(result.Magic, result.MediaType)
 	return result, nil
@@ -170,6 +192,10 @@ func readHeader(ctx context.Context, file io.Reader) ([]byte, error) {
 }
 
 func streamDigest(ctx context.Context, file io.Reader, maxBytes int64) ([sha256.Size]byte, int64, error) {
+	return streamDigestWithScan(ctx, file, maxBytes, nil)
+}
+
+func streamDigestWithScan(ctx context.Context, file io.Reader, maxBytes int64, scanner *scanState) ([sha256.Size]byte, int64, error) {
 	var zero [sha256.Size]byte
 	hash := sha256.New()
 	limit := maxBytes
@@ -177,15 +203,40 @@ func streamDigest(ctx context.Context, file io.Reader, maxBytes int64) ([sha256.
 		limit++
 	}
 	reader := io.LimitReader(contextReader{ctx: ctx, reader: file}, limit)
-	bytesRead, err := io.CopyBuffer(hash, reader, make([]byte, hashBufferBytes))
-	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return zero, bytesRead, cancellationError(err)
+	buffer := make([]byte, hashBufferBytes)
+	var bytesRead int64
+	for {
+		read, err := reader.Read(buffer)
+		if read > 0 {
+			if _, writeErr := hash.Write(buffer[:read]); writeErr != nil {
+				return zero, bytesRead, internalError("the input digest cannot be updated", writeErr)
+			}
+			if scanner != nil {
+				scanner.consume(buffer[:read])
+			}
+			bytesRead += int64(read)
 		}
-		return zero, bytesRead, invalidInput("the input file cannot be read", err)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return zero, bytesRead, cancellationError(err)
+			}
+			return zero, bytesRead, invalidInput("the input file cannot be read", err)
+		}
+		if read == 0 {
+			return zero, bytesRead, invalidInput("the input file read made no progress", nil)
+		}
 	}
 	if bytesRead > maxBytes {
 		return zero, bytesRead, invalidInput("the input exceeds the configured file-size limit", nil)
+	}
+	if scanner != nil {
+		if err := ctx.Err(); err != nil {
+			return zero, bytesRead, cancellationError(err)
+		}
+		scanner.finish()
 	}
 	var digest [sha256.Size]byte
 	copy(digest[:], hash.Sum(nil))
@@ -229,6 +280,7 @@ var signatures = []signature{
 	{name: "pcap-ns", bytes: []byte{0x4d, 0x3c, 0xb2, 0xa1}, classification: "packet-capture"},
 	{name: "pcap-be", bytes: []byte{0xa1, 0xb2, 0xc3, 0xd4}, classification: "packet-capture"},
 	{name: "pcap-ns-be", bytes: []byte{0xa1, 0xb2, 0x3c, 0x4d}, classification: "packet-capture"},
+	{name: "tar", bytes: []byte{'u', 's', 't', 'a', 'r'}, classification: "archive"},
 }
 
 func detectMagic(header []byte) []MagicObservation {

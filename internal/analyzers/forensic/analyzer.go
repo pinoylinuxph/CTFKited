@@ -5,6 +5,7 @@ package forensic
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 
 	contract "github.com/pinoylinuxph/ctfkited/internal/analyzer"
@@ -60,29 +61,54 @@ func (a Analyzer) Validate(request contract.ValidationRequest) error {
 	if strings.IndexByte(request.Input.Reference, 0) >= 0 {
 		return core.NewError(core.InvalidInput, "forensic validation", "the file reference contains an invalid character", nil, false)
 	}
-	return nil
+	_, err := scanOptionsFromConfiguration(request.Configuration, request.Limits.MaxItems)
+	return err
 }
 
-// Analyze performs a bounded local inspection and returns only summary
-// metrics. The detailed Inspection value is available through InspectFile for
-// the later event, artifact, and reporting integration units.
+// Analyze performs a bounded local inspection and returns summary metrics. The
+// detailed Inspection value is available through InspectFileWithOptions for
+// later event, artifact, and reporting integration units.
 func (a Analyzer) Analyze(ctx context.Context, request contract.Request) (core.Result, error) {
 	validation := contract.NewValidationRequest(request.Input, request.Mode, request.Limits, request.Configuration, nil)
 	if err := a.Validate(validation); err != nil {
 		return core.Result{Status: statusForError(err)}, err
 	}
 
-	inspection, err := InspectFile(ctx, request.Input.Reference, request.Limits.MaxBytes)
+	options, err := scanOptionsFromConfiguration(request.Configuration, request.Limits.MaxItems)
+	if err != nil {
+		return core.Result{Status: statusForError(err)}, err
+	}
+	inspection, err := InspectFileWithOptions(ctx, request.Input.Reference, request.Limits.MaxBytes, options)
 	if err != nil {
 		return core.Result{Status: statusForError(err)}, err
 	}
 	return core.Result{
 		Status: core.StatusCompleted,
 		Metrics: map[string]int64{
-			"bytes_inspected": inspection.SizeBytes,
-			"magic_matches":   int64(len(inspection.Magic)),
+			"bytes_inspected":  inspection.SizeBytes,
+			"magic_matches":    int64(len(inspection.Magic)),
+			"strings_observed": int64(len(inspection.Strings)),
+			"flag_candidates":  int64(len(inspection.Candidates)),
 		},
 	}, nil
+}
+
+func scanOptionsFromConfiguration(configuration contract.ConfigurationDescription, maxItems int64) (ScanOptions, error) {
+	options := ScanOptions{MaxCandidates: maxItems}
+	for _, field := range configuration.RedactedFields {
+		if field.Name != "flags.patterns" {
+			continue
+		}
+		var patterns []string
+		if err := json.Unmarshal([]byte(field.Value), &patterns); err != nil {
+			return ScanOptions{}, core.NewError(core.InvalidInput, "forensic validation", "configured flag patterns are invalid", err, false)
+		}
+		options.Patterns = append(options.Patterns, patterns...)
+	}
+	if _, err := newScanState(options); err != nil {
+		return ScanOptions{}, err
+	}
+	return options, nil
 }
 
 func statusForError(err error) core.Status {

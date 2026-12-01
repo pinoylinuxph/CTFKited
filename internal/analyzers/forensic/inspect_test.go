@@ -48,6 +48,34 @@ func TestInspectFileProducesExactDigestAndMetadata(t *testing.T) {
 	}
 }
 
+func TestInspectFileWithOptionsReturnsBoundedObservationsAndEvidence(t *testing.T) {
+	contents := append([]byte("prefix\x00flag{One}\x00\x00"), []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}...)
+	path := writeFixture(t, contents)
+	expected := sha256.Sum256(contents)
+	inspection, err := InspectFileWithOptions(context.Background(), path, 1024, ScanOptions{
+		Patterns:      []string{`flag\{[^}]+\}`},
+		MaxCandidates: 1,
+	})
+	if err != nil {
+		t.Fatalf("InspectFileWithOptions() error = %v", err)
+	}
+	if len(inspection.Strings) != 2 || inspection.Strings[1].Value != "flag{One}" {
+		t.Fatalf("strings = %#v, want bounded prefix and flag observations", inspection.Strings)
+	}
+	if len(inspection.Magic) != 1 || inspection.Magic[0].Name != "png" || inspection.Magic[0].Offset != int64(len("prefix\x00flag{One}\x00\x00")) {
+		t.Fatalf("magic = %#v, want embedded PNG at absolute offset", inspection.Magic)
+	}
+	if len(inspection.Candidates) != 1 || inspection.Candidates[0].VerificationStatus != core.VerificationUnverified {
+		t.Fatalf("candidates = %#v, want one unverified candidate", inspection.Candidates)
+	}
+	if len(inspection.Candidates[0].Evidence) != 1 || inspection.Candidates[0].Evidence[0].Reference != hex.EncodeToString(expected[:]) || inspection.Candidates[0].Evidence[0].Location != "offset=7 length=9" {
+		t.Fatalf("candidate evidence = %#v, want hash-linked offset/length", inspection.Candidates[0].Evidence)
+	}
+	if len(inspection.Magic[0].Evidence) != 1 || inspection.Magic[0].Evidence[0].Reference != hex.EncodeToString(expected[:]) || inspection.Magic[0].Evidence[0].Location != "offset=18 length=8" {
+		t.Fatalf("magic evidence = %#v, want hash-linked offset/length", inspection.Magic[0].Evidence)
+	}
+}
+
 func TestInspectFileHandlesEmptyFile(t *testing.T) {
 	inspection, err := InspectFile(context.Background(), writeFixture(t, nil), 1024)
 	if err != nil {

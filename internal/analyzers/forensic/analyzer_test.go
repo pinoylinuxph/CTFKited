@@ -84,6 +84,35 @@ func TestAnalyzeReturnsBoundedSummaryMetrics(t *testing.T) {
 	}
 }
 
+func TestAnalyzerConfigurationMapsPatternsAndCandidateLimit(t *testing.T) {
+	path := writeFixture(t, []byte("flag{one}\x00flag{two}\n"))
+	request := contract.NewRequest(
+		"session-1", "task-1", "forensic",
+		contract.InputDescription{Type: "file", Reference: path},
+		core.ModeSafe,
+		contract.LimitDescription{MaxBytes: 1024, MaxItems: 1},
+		contract.ConfigurationDescription{
+			SchemaVersion:  configurationSchema,
+			RedactedFields: []contract.ConfigField{{Name: "flags.patterns", Value: `["flag\\{[^}]+\\}"]`}},
+		},
+	)
+	result, err := New().Analyze(context.Background(), request)
+	if err != nil {
+		t.Fatalf("Analyze() error = %v", err)
+	}
+	if result.Status != core.StatusCompleted || result.Metrics["flag_candidates"] != 1 {
+		t.Fatalf("Analyze() result = %#v, want one bounded candidate", result)
+	}
+}
+
+func TestAnalyzerRejectsMalformedPatternConfiguration(t *testing.T) {
+	request := validValidationRequest("fixture.bin")
+	request.Configuration.RedactedFields = []contract.ConfigField{{Name: "flags.patterns", Value: "["}}
+	if err := New().Validate(request); err == nil || core.KindOf(err) != core.InvalidInput {
+		t.Fatalf("Validate() error = %v, want invalid pattern configuration", err)
+	}
+}
+
 func TestAnalyzeDoesNotLeakPathInSafeError(t *testing.T) {
 	path := "/definitely/missing/forensic-fixture.bin"
 	request := contract.NewRequest(
