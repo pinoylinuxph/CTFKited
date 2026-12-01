@@ -257,18 +257,19 @@ type ptyResizeModel struct {
 }
 
 func (model *ptyResizeModel) Init() bubbletea.Cmd {
-	return func() bubbletea.Msg { return ptyResizeRequest{} }
+	// Let the runtime's real initial WindowSizeMsg establish the first phase.
+	// Scheduling the synthetic request from Init races with Bubble Tea's
+	// asynchronous initial-size probe on slower hosted runners.
+	return nil
 }
 
 func (model *ptyResizeModel) Update(message bubbletea.Msg) (bubbletea.Model, bubbletea.Cmd) {
 	switch message.(type) {
-	case ptyResizeRequest:
-		model.requested = true
-		return model, func() bubbletea.Msg { return bubbletea.WindowSizeMsg{Width: -5, Height: 5000} }
 	case bubbletea.WindowSizeMsg:
 		if !model.requested {
+			model.requested = true
 			model.once.Do(func() { close(model.initial) })
-			return model, nil
+			return model, func() bubbletea.Msg { return bubbletea.WindowSizeMsg{Width: -5, Height: 5000} }
 		}
 		select {
 		case model.observed <- message.(bubbletea.WindowSizeMsg):
@@ -280,8 +281,6 @@ func (model *ptyResizeModel) Update(message bubbletea.Msg) (bubbletea.Model, bub
 }
 
 func (model *ptyResizeModel) View() string { return "pty-ready" }
-
-type ptyResizeRequest struct{}
 
 type ptyCancelModel struct {
 	started chan struct{}
