@@ -93,6 +93,13 @@ func (a Analyzer) Analyze(ctx context.Context, request contract.Request) (core.R
 	}, nil
 }
 
+// RunOptionalTool delegates an approved additive forensic operation through
+// the fixed inventory and controlled executor. Native analysis remains the
+// authoritative result when the optional operation is unavailable or fails.
+func (a Analyzer) RunOptionalTool(ctx context.Context, runner ToolRunner, request ToolRequest) (ToolRun, error) {
+	return NewToolInventory().RunTool(ctx, runner, request)
+}
+
 func scanOptionsFromConfiguration(configuration contract.ConfigurationDescription, maxItems int64) (ScanOptions, error) {
 	options := ScanOptions{MaxCandidates: maxItems}
 	for _, field := range configuration.RedactedFields {
