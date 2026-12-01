@@ -261,6 +261,7 @@ func (repository *FindingRepository) Create(ctx context.Context, record FindingR
 }
 
 func sanitizeFindingRecord(record FindingRecord) (FindingRecord, error) {
+	record.Finding.TaskID = record.TaskID
 	envelope := eventcontract.Envelope{
 		SchemaVersion: eventcontract.SchemaVersion,
 		Sequence:      1,
@@ -668,6 +669,9 @@ func validateFindingRecord(record FindingRecord) error {
 	if err := validateRepositoryID(string(record.TaskID), "task ID"); err != nil {
 		return err
 	}
+	if !record.Finding.TaskID.IsZero() && record.Finding.TaskID != record.TaskID {
+		return repositoryInvalid("finding", "finding task ID does not match record task ID")
+	}
 	if err := validateRepositoryID(string(finding.AnalyzerID), "analyzer ID"); err != nil {
 		return err
 	}
@@ -859,6 +863,7 @@ func scanFinding(scanner repositoryScanner) (FindingRecord, error) {
 	record.Finding.ID = core.FindingID(id.String)
 	record.Finding.SessionID = core.SessionID(sessionID.String)
 	record.TaskID = core.TaskID(taskID.String)
+	record.Finding.TaskID = record.TaskID
 	record.Finding.AnalyzerID = core.AnalyzerID(analyzerID.String)
 	if severity.Valid {
 		record.Finding.Severity = core.Severity(severity.String)

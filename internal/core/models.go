@@ -132,6 +132,7 @@ type EvidenceRef struct {
 type Finding struct {
 	ID                 FindingID          `json:"id"`
 	SessionID          SessionID          `json:"session_id"`
+	TaskID             TaskID             `json:"task_id,omitempty"`
 	AnalyzerID         AnalyzerID         `json:"analyzer_id"`
 	Type               string             `json:"type"`
 	Summary            string             `json:"summary"`
